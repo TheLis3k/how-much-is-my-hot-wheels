@@ -23,10 +23,10 @@ It was built to practice production-style Spring Boot — multi-source scraping 
 - **Multi-source scraping engine** — one dedicated scraper per source under [scrapper/engine/](src/main/java/pl/thelis3k/howmuchismyhotwheels/scrapper/engine/): eBay, OLX and Vinted for prices, Fandom Wiki for the catalogue.
 - **Scraping stack** — [Microsoft Playwright](https://playwright.dev/java/) loads every page in headless Chromium; [JSoup](https://jsoup.org/) parses the Fandom Wiki tables.
 - **On-demand valuations** — asking for a car starts a background job on a dedicated executor ([`AsyncConfig`](src/main/java/pl/thelis3k/howmuchismyhotwheels/config/AsyncConfig.java)) that scrapes eBay, Vinted and OLX one after another. The request itself returns immediately with whatever is already stored.
-- **7-day freshness** — a valuation is fresh for 7 days. If any source is missing or older than that, the next request for the car scrapes all three again.
+- **7-day freshness** — a valuation is fresh for 7 days. If any source is missing or older than that, the next request for the car scrapes all three again, at most once an hour per car.
 - **Per-platform breakdown** — lowest, highest and "smart" average price for each marketplace, served by [`ValuationService`](src/main/java/pl/thelis3k/howmuchismyhotwheels/valuation/service/). From 5 offers up, the smart average drops the cheapest and most expensive 10% (at least one offer on each side).
 - **Scheduled catalogue updates** — [`ScrapingScheduler`](src/main/java/pl/thelis3k/howmuchismyhotwheels/scrapper/scheduler/ScrapingScheduler.java) checks the current and next year every Monday at 4:00 and rescans all years on the 1st of each month at 3:00. It only updates the catalogue, not the prices.
-- **Catalogue browsing** — search by name, list by release year, look up the car with the highest or lowest stored valuation.
+- **Catalogue browsing** — search by name, list by release year, look up the car with the highest or lowest latest valuation.
 - **Global exception handling** — single [`GlobalExceptionHandler`](src/main/java/pl/thelis3k/howmuchismyhotwheels/exception/GlobalExceptionHandler.java) translates errors into consistent JSON responses.
 - **Dockerized infrastructure** — `docker compose up -d` brings up MongoDB and Mongo Express; Spring Boot's Docker Compose integration wires the app to it automatically in dev.
 - **Spring Security wired in** — central [`SecurityConfig`](src/main/java/pl/thelis3k/howmuchismyhotwheels/config/SecurityConfig.java) filter chain, ready to add auth rules (currently open for local development).
@@ -92,9 +92,9 @@ Base URL: `http://localhost:8080/api`
 | GET    | `/cars/{year}`                    | All cars released in the given year, sorted by name |
 | GET    | `/namevaluation/{name}`           | Cars whose name contains the given text (case-insensitive), without prices |
 | GET    | `/valuation/{id}`                 | Full car details + latest valuation per platform; starts a background update if needed |
-| GET    | `/valuation/max` &nbsp;/&nbsp; `/valuation/min` | Car with the highest / lowest smart average among **all** stored valuations, including outdated ones; never starts an update |
+| GET    | `/valuation/max` &nbsp;/&nbsp; `/valuation/min` | Car with the highest / lowest smart average, counting only the latest valuation per car and platform (it may be older than 7 days); never starts an update |
 
-The first request for a car returns `"globalStatus": "NOT_FOUND_UPDATING"` and no prices. Repeat it after a while to get the result.
+The first request for a car returns `"globalStatus": "NOT_FOUND_UPDATING"` and no prices. Repeat it after a while to get the result; `NOT_FOUND` means that no source returned any offers.
 
 Example:
 
@@ -147,7 +147,7 @@ docker compose up -d
 - API:           http://localhost:8080/api/health
 - Mongo Express: http://localhost:8081
 
-Both Docker Compose and the app read `.env`. MongoDB applies the credentials only when its data volume is first created, so set them before the first start.
+Both Docker Compose and the app read `.env`. Both containers are reachable from this machine only. MongoDB applies the credentials only when its data volume is first created, so set them before the first start.
 
 On the first start the catalogue is empty, so the app scrapes every year since 1968 from the Fandom Wiki. This takes several minutes. Later starts skip this step.
 
