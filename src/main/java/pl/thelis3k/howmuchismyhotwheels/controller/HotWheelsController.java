@@ -32,7 +32,7 @@ public class HotWheelsController {
 
     @GetMapping("/stats")
     public ResponseEntity<DatabaseStatsResponse> getDatabaseStats() {
-        Long valuedCount = carValuationRepository.countDistinctCarsValuedByEbay();
+        Long valuedCount = carValuationRepository.countDistinctValuedCars();
         return ResponseEntity.ok(DatabaseStatsResponse.builder()
                 .totalCars(carRepository.count())
                 .valuedCars(valuedCount != null ? valuedCount : 0L)

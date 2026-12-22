@@ -23,9 +23,8 @@ public interface CarValuationRepository extends MongoRepository<CarValuation, St
     Optional<CarValuation> findTopByOrderBySmartAveragePriceAsc();
 
     @Aggregation(pipeline = {
-            "{ '$match': { 'source': 'EBAY' } }",
             "{ '$group': { '_id': '$hotWheelsCarId' } }",
             "{ '$count': 'total' }"
     })
-    Long countDistinctCarsValuedByEbay();
+    Long countDistinctValuedCars();
 }
