@@ -19,6 +19,12 @@ class PriceUtilTest {
             "PLN 7,99       | 799",
             "15 zł          | 1500",
             "1 234,50 zł    | 123450",
+            "1.234,50 zł    | 123450",
+            "1,234.50       | 123450",
+            "1.234.567,89   | 123456789",
+            "1.234 zł       | 123400",
+            "12,5 zł        | 1250",
+            "12,50 zł.      | 1250",
             "0,01 zł        | 1"
     })
     void parsesPriceToCents(String rawPrice, int expectedCents) {
