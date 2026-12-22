@@ -18,9 +18,16 @@ public interface CarValuationRepository extends MongoRepository<CarValuation, St
 
     void deleteByHotWheelsCarId(String hotWheelsCarId);
 
-    Optional<CarValuation> findTopByOrderBySmartAveragePriceDesc();
-
-    Optional<CarValuation> findTopByOrderBySmartAveragePriceAsc();
+    // Only the newest valuation of each car and source counts. sortDirection: 1 = cheapest, -1 = most expensive.
+    @Aggregation(pipeline = {
+            "{ '$match': { 'source': { '$in': ['EBAY', 'VINTED', 'OLX'] } } }",
+            "{ '$sort': { 'valuationDate': -1 } }",
+            "{ '$group': { '_id': { 'car': '$hotWheelsCarId', 'source': '$source' }, 'latest': { '$first': '$$ROOT' } } }",
+            "{ '$replaceRoot': { 'newRoot': '$latest' } }",
+            "{ '$sort': { 'smartAveragePrice': ?0 } }",
+            "{ '$limit': 1 }"
+    })
+    Optional<CarValuation> findExtremeAmongLatest(int sortDirection);
 
     @Aggregation(pipeline = {
             "{ '$group': { '_id': '$hotWheelsCarId' } }",

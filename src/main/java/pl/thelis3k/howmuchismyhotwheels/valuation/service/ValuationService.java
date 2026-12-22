@@ -19,17 +19,23 @@ import pl.thelis3k.howmuchismyhotwheels.valuation.model.CarValuation;
 import pl.thelis3k.howmuchismyhotwheels.valuation.model.ValuationSource;
 import pl.thelis3k.howmuchismyhotwheels.valuation.repository.CarValuationRepository;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ValuationService {
+
+    // A source without offers saves nothing, so without this pause every request would scrape again.
+    private static final Duration RETRY_COOLDOWN = Duration.ofHours(1);
 
     private final HotWheelsCarRepository carRepository;
     private final CarValuationRepository valuationRepository;
@@ -38,6 +44,7 @@ public class ValuationService {
     private final OlxScraper olxScraper;
 
     private final Set<String> processingCars = ConcurrentHashMap.newKeySet();
+    private final Map<String, LocalDateTime> lastAttempts = new ConcurrentHashMap<>();
 
     @Autowired
     @Lazy
@@ -51,9 +58,9 @@ public class ValuationService {
         Optional<CarValuation> valuationOpt;
 
         if ("max".equalsIgnoreCase(type)) {
-            valuationOpt = valuationRepository.findTopByOrderBySmartAveragePriceDesc();
+            valuationOpt = valuationRepository.findExtremeAmongLatest(-1);
         } else if ("min".equalsIgnoreCase(type)) {
-            valuationOpt = valuationRepository.findTopByOrderBySmartAveragePriceAsc();
+            valuationOpt = valuationRepository.findExtremeAmongLatest(1);
         } else {
             throw new IllegalArgumentException("Invalid valuation type: " + type);
         }
@@ -89,12 +96,19 @@ public class ValuationService {
             globalStatus = ValuationStatus.FRESH;
         } else {
             boolean isProcessing = processingCars.contains(carId);
+            boolean startUpdate = triggerUpdate && !isProcessing && !wasAttemptedRecently(carId);
+            boolean hasData = ebayVal.isPresent() || vintedVal.isPresent() || olxVal.isPresent();
 
-            globalStatus = (ebayVal.isPresent() || vintedVal.isPresent() || olxVal.isPresent())
-                    ? ValuationStatus.STALE_UPDATING
-                    : ValuationStatus.NOT_FOUND_UPDATING;
+            if (isProcessing || startUpdate) {
+                globalStatus = hasData ? ValuationStatus.STALE_UPDATING : ValuationStatus.NOT_FOUND_UPDATING;
+            } else if (!hasData) {
+                globalStatus = ValuationStatus.NOT_FOUND;
+            } else {
+                boolean allFoundAreFresh = Stream.of(ebayVal, vintedVal, olxVal).filter(Optional::isPresent).allMatch(this::isFresh);
+                globalStatus = allFoundAreFresh ? ValuationStatus.FRESH : ValuationStatus.STALE;
+            }
 
-            if (triggerUpdate && !isProcessing) {
+            if (startUpdate) {
                 self.triggerBackgroundUpdate(car);
             } else if (isProcessing) {
                 log.debug("⏳ Auto {} jest już w trakcie wyceny. Pomijam duplikat zlecenia.", car.getName());
@@ -113,10 +127,15 @@ public class ValuationService {
         return val.isPresent() && val.get().getValuationDate().isAfter(LocalDateTime.now().minusDays(7));
     }
 
+    private boolean wasAttemptedRecently(String carId) {
+        LocalDateTime lastAttempt = lastAttempts.get(carId);
+        return lastAttempt != null && lastAttempt.isAfter(LocalDateTime.now().minus(RETRY_COOLDOWN));
+    }
+
     @Async
     public void triggerBackgroundUpdate(HotWheelsCar car) {
         String carId = car.getId();
-        if (!processingCars.add(carId)) {
+        if (wasAttemptedRecently(carId) || !processingCars.add(carId)) {
             return;
         }
 
@@ -127,6 +146,7 @@ public class ValuationService {
             scrapeAndSave(car, "Vinted", () -> vintedScraper.valuateCar(car));
             scrapeAndSave(car, "OLX", () -> olxScraper.valuateCar(car));
         } finally {
+            lastAttempts.put(carId, LocalDateTime.now());
             processingCars.remove(carId);
             log.info("✅ [Async] KONIEC scrapowania dla: {}", car.getName());
         }
