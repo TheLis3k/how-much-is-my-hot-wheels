@@ -51,8 +51,9 @@ public class FandomScraper {
             Browser browser = playwright.chromium().launch(options);
             Page page = browser.newContext(new Browser.NewContextOptions().setViewportSize(1920, 1080)).newPage();
 
+            Map<String, Integer> seenInRun = new HashMap<>();
             IntStream.rangeClosed(startYear, endYear).forEach(year -> {
-                scrapeYear(page, year);
+                scrapeYear(page, year, seenInRun);
                 sleepRandom(3000, 7000);
             });
 
@@ -62,7 +63,7 @@ public class FandomScraper {
         }
     }
 
-    private void scrapeYear(Page page, int year) {
+    private void scrapeYear(Page page, int year, Map<String, Integer> seenInRun) {
         String url = String.format(BASE_URL, year);
         log.info("📂 Przetwarzam rok: {}", year);
 
@@ -86,14 +87,15 @@ public class FandomScraper {
                 return;
             }
 
-            parseAndSave(doc, year);
+            parseAndSave(doc, year, seenInRun);
 
         } catch (Exception e) {
             log.error("❌ Błąd pobierania roku {}: {}", year, e.getMessage());
         }
     }
 
-    private void parseAndSave(Document doc, int year) {
+    // seenInRun: car id -> rows found for it in this run, so a repeated scan does not inflate versions
+    void parseAndSave(Document doc, int year, Map<String, Integer> seenInRun) {
         Elements tables = doc.select("table.wikitable");
         if (tables.isEmpty()) {
             log.warn("⚠️ Brak tabeli 'wikitable' w roku {}", year);
@@ -136,9 +138,12 @@ public class FandomScraper {
 
                             if (existingCarOpt.isPresent()) {
                                 HotWheelsCar existing = existingCarOpt.get();
-                                existing.setVersions(existing.getVersions() + 1);
-                                repository.save(existing);
-                                versionsUpdated++;
+                                int seen = seenInRun.merge(existing.getId(), 1, Integer::sum);
+                                if (seen > existing.getVersions()) {
+                                    existing.setVersions(seen);
+                                    repository.save(existing);
+                                    versionsUpdated++;
+                                }
                             } else {
                                 HotWheelsCar car = HotWheelsCar.builder()
                                         .name(name)
@@ -148,7 +153,7 @@ public class FandomScraper {
                                         .collectionNumber(colNum)
                                         .versions(1)
                                         .build();
-                                repository.save(car);
+                                seenInRun.put(repository.save(car).getId(), 1);
                                 carsSaved++;
                             }
                         }

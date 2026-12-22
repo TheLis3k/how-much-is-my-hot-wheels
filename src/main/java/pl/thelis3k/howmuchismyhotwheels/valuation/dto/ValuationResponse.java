@@ -8,7 +8,6 @@ import lombok.Data;
 public class ValuationResponse {
     private ValuationStatus globalStatus;
     private PlatformValuation ebay;
-    private PlatformValuation etsy;
     private PlatformValuation vinted;
     private PlatformValuation olx;
 }

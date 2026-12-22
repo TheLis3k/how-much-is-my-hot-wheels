@@ -72,6 +72,7 @@ public class EbayScraper {
                         if (priceLocator.count() == 0) continue;
 
                         String priceText = priceLocator.first().innerText();
+                        if (!priceText.contains("zł") && !priceText.contains("PLN")) continue;
 
                         Locator linkLocator = item.locator("a.s-item__link, a.s-card__link");
                         String link = linkLocator.count() > 0 ? linkLocator.first().getAttribute("href") : "";
