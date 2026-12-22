@@ -1,14 +1,14 @@
 spring:
   application:
     name: how-much-is-my-hot-wheels
+  config:
+    # Local overrides, same file that docker compose reads (see .env.example)
+    import: "optional:file:.env[.properties]"
+  mongodb:
+    uri: mongodb://${MONGO_USER:admin}:${MONGO_PASSWORD:password}@localhost:27017/${MONGO_DB:hotwheels_db}?authSource=admin
   data:
     mongodb:
-      uri: mongodb://admin:password@localhost:27017/hotwheels_db?authSource=admin
       auto-index-creation: true
 
 server:
   port: 8080
-
-etsy:
-  api:
-    key: ${ETSY_API_KEY}
